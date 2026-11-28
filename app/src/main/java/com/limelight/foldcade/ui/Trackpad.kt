@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -46,6 +47,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -90,6 +93,13 @@ internal fun Trackpad(
     var tapJob by remember { mutableStateOf<Job?>(null) }
     var holdJob by remember { mutableStateOf<Job?>(null) }
     val held by eased(if (dragging) 1f else 0f, fold.durationShort)
+    // The pointers that landed on the pad. Compose hands the pad Android's whole event, so a
+    // finger holding Click arrives here too, and must neither count as a pad finger nor hide one.
+    val padIds = remember { HashSet<Int>() }
+    val bounds = remember { FloatArray(2) }
+    // The Dragging tag steps aside, fading, while the finger is up under it.
+    val underTag by remember { derivedStateOf { fingers.any { it.y < 64f } } }
+    val tagAlpha by eased(if (underTag) 0.2f else 1f, fold.durationFocus)
     val shape = RoundedCornerShape(22.dp)
 
     Column(
@@ -114,6 +124,9 @@ internal fun Trackpad(
                     .weight(1f)
                     .fillMaxHeight()
                     .semantics { contentDescription = description }
+                    .onSizeChanged { bounds[0] = it.width.toFloat(); bounds[1] = it.height.toFloat() }
+                    // The finger's light and grip stay on the pad, off the strip beside it.
+                    .clipToBounds()
                     .drawWithCache {
                         // The dot grid is built once per size and reused for every frame.
                         val step = 18.dp.toPx()
@@ -146,18 +159,37 @@ internal fun Trackpad(
                         }
                     }
                     .pointerInteropFilter { event ->
+                        val action = event.actionMasked
+                        val id = event.getPointerId(event.actionIndex)
+                        when (action) {
+                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                                if (action == MotionEvent.ACTION_DOWN) padIds.clear()
+                                val px = event.getX(event.actionIndex)
+                                val py = event.getY(event.actionIndex)
+                                if (px < 0f || py < 0f || px >= bounds[0] || py >= bounds[1]) return@pointerInteropFilter true
+                                padIds += id
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (id !in padIds) return@pointerInteropFilter true
+                            else -> if (padIds.isEmpty()) return@pointerInteropFilter true
+                        }
+                        // The pad's own fingers, a lifting one included, as the gesture expects.
                         var x = 0f
                         var y = 0f
-                        val count = event.pointerCount
-                        val points = ArrayList<Offset>(count)
-                        for (i in 0 until count) {
+                        val points = ArrayList<Offset>(padIds.size)
+                        var lifting = -1
+                        for (i in 0 until event.pointerCount) {
+                            val pointer = event.getPointerId(i)
+                            if (pointer !in padIds) continue
+                            if (pointer == id && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP)) lifting = points.size
                             x += event.getX(i); y += event.getY(i)
                             points += Offset(event.getX(i) / density, event.getY(i) / density)
                         }
+                        val count = points.size
+                        if (count == 0) return@pointerInteropFilter true
                         x /= count * density
                         y /= count * density
-                        when (event.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> {
+                        when (action) {
+                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> if (count == 1) {
                                 tapJob?.cancel()
                                 holdJob?.cancel()
                                 gesture.down(x, y, event.eventTime)
@@ -166,38 +198,38 @@ internal fun Trackpad(
                                     gesture.holdTimeout()
                                 }
                                 scope.launch { glow.snapTo(1f) }
-                            }
-                            MotionEvent.ACTION_POINTER_DOWN -> gesture.pointers(count, x, y, false)
-                            MotionEvent.ACTION_POINTER_UP -> gesture.pointers(count, x, y, true)
+                            } else gesture.pointers(count, x, y, false)
                             MotionEvent.ACTION_MOVE -> gesture.move(x, y, count, event.eventTime)
-                            MotionEvent.ACTION_UP -> {
-                                holdJob?.cancel()
-                                gesture.up(event.eventTime)
-                                if (gesture.hasPendingTap()) tapJob = scope.launch {
-                                    delay(TouchpadGesture.DOUBLE_TAP_MS)
-                                    gesture.tapTimeout()
-                                }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                                padIds -= id
+                                if (count == 1) {
+                                    holdJob?.cancel()
+                                    gesture.up(event.eventTime)
+                                    if (gesture.hasPendingTap()) tapJob = scope.launch {
+                                        delay(TouchpadGesture.DOUBLE_TAP_MS)
+                                        gesture.tapTimeout()
+                                    }
+                                } else gesture.pointers(count, x, y, true)
                             }
                             MotionEvent.ACTION_CANCEL -> {
+                                padIds.clear()
                                 holdJob?.cancel()
                                 gesture.cancel()
                             }
                         }
-                        val ended = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
-                        if (ended) {
+                        if (padIds.isEmpty()) {
                             lastFingers = points
                             fingers = emptyList()
                             scope.launch { steady { glow.animateTo(0f, fold.leaveSpec(fold.durationIsland)) } }
                         } else {
-                            fingers = if (event.actionMasked == MotionEvent.ACTION_POINTER_UP)
-                                points.filterIndexed { i, _ -> i != event.actionIndex } else points
+                            fingers = if (lifting >= 0) points.filterIndexed { i, _ -> i != lifting } else points
                         }
                         true
                     },
             ) {
                 // The plain overload: this Box sits in the pad's Row, whose scoped one would win.
                 androidx.compose.animation.AnimatedVisibility(
-                    dragging, Modifier.align(Alignment.TopCenter).padding(top = if (compact) 8.dp else 12.dp),
+                    dragging, Modifier.align(Alignment.TopCenter).padding(top = if (compact) 8.dp else 12.dp).graphicsLayer { alpha = tagAlpha },
                     enter = fadeIn(tween(fold.duration(fold.durationShort))), exit = fadeOut(tween(fold.duration(fold.durationFocus))),
                 ) { DragTag() }
                 if (!compact) {
