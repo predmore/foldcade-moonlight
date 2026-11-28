@@ -180,14 +180,19 @@ public final class FoldcadeStreamActivity extends Game {
     boolean padMouse() { return isControllerMouseActive(); }
 
     /** What the pill on the game's screen says. */
-    enum Pill { CONTROLLER_AWAY, STICK_MOUSE }
+    enum Pill { CONTROLLER_AWAY, STICK_MOUSE, DRAGGING }
+
+    private static final int PILL_EDGE = Color.rgb(0xFF, 0xC4, 0x8A);
+    /** Foldcade's teal: on or held. */
+    private static final int HELD_EDGE = Color.rgb(0x3E, 0xE6, 0xC0);
 
     private TextView pill, notice;
     private Pill shownPill;
 
     /**
-     * A small pill at the top of the game's screen: the bottom screen has the controller, or the
-     * stick is the mouse. Null hides it. Only a change touches the view.
+     * A small pill at the top of the game's screen: the bottom screen has the controller, the
+     * stick is the mouse, or a trackpad drag holds the left button. Null hides it. Only a change
+     * touches the view.
      */
     void showPill(Pill which) {
         if (which == shownPill) return;
@@ -196,8 +201,12 @@ public final class FoldcadeStreamActivity extends Game {
             if (pill != null) pill.setVisibility(View.GONE);
             return;
         }
-        if (pill == null) pill = pillView(Color.rgb(0xFF, 0xC4, 0x8A));
-        if (which == Pill.CONTROLLER_AWAY) {
+        if (pill == null) pill = pillView(PILL_EDGE);
+        GradientDrawable shape = (GradientDrawable) pill.getBackground();
+        shape.setStroke(pillStroke(), which == Pill.DRAGGING ? HELD_EDGE : PILL_EDGE);
+        if (which == Pill.DRAGGING) {
+            pill.setText(com.limelight.R.string.foldcade_dragging);
+        } else if (which == Pill.CONTROLLER_AWAY) {
             pill.setText(withBackGlyph(getString(com.limelight.R.string.foldcade_controller_away), "Return"));
         } else {
             Boolean hold = PreferenceStore.of(this).bool(CompanionSettings.INSTANCE.getPadMouse().getKey());
@@ -226,13 +235,15 @@ public final class FoldcadeStreamActivity extends Game {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(Color.argb(0xD9, 0x1C, 0x1C, 0x20));
         shape.setCornerRadius(999);
-        shape.setStroke(Math.max(1, pad / 7), edge);
+        shape.setStroke(pillStroke(), edge);
         view.setBackground(shape);
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         params.topMargin = pad * 2;
         addContentView(view, params);
         return view;
     }
+
+    private int pillStroke() { return Math.max(1, Math.round(14 * getResources().getDisplayMetrics().density) / 7); }
 
     /** [words] with the Thor's Back glyph set before [before]. */
     private CharSequence withBackGlyph(String words, String before) {

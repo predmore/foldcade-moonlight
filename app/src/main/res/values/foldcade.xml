@@ -3,6 +3,7 @@
     <string name="foldcade_controller_away">Controller on bottom screen · Return</string>
     <string name="foldcade_stick_mouse_on">Stick mouse on · Hold Start to stop</string>
     <string name="foldcade_stick_mouse_on_plain">Stick mouse on</string>
+    <string name="foldcade_dragging">Dragging · Lift to drop</string>
     <string name="foldcade_one_screen">Bottom screen unavailable · Playing on one screen</string>
     <style name="FoldcadeCompanionTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">@font/nunito</item>

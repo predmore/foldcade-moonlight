@@ -5,14 +5,23 @@ package com.limelight.foldcade;
  *
  * A left tap is held for {@link #DOUBLE_TAP_MS} so a second touch can turn it into a drag without
  * the PC seeing a double-click first. The owner calls {@link #tapTimeout()} once that window passes.
- * A quick second tap still sends a double-click.
+ * A quick second tap still sends a double-click. A second touch that slides, or stays down for
+ * {@link #HOLD_MS}, presses the left button: the drag. The owner calls {@link #holdTimeout()} once
+ * that hold passes, and a {@link DragWatcher} hears when the button goes down and comes back up.
  *
  * The scroll strip at the pad's edge is a wheel: sliding toward its bottom scrolls down, and a
  * tap on its top or bottom half scrolls one notch. It ignores the natural-scrolling setting,
  * which only turns the two-finger scroll around.
  */
 public final class TouchpadGesture {
-    public static final long DOUBLE_TAP_MS = 300;
+    /** How long a tap waits for the second touch that makes it a drag, from lift to touch. */
+    public static final long DOUBLE_TAP_MS = 350;
+    /** The longest touch that still counts as a tap. */
+    public static final long TAP_MS = 300;
+    /** How long the second touch stays down before the drag takes hold without moving. */
+    public static final long HOLD_MS = 200;
+    /** How far from the tap the second touch may land, in dp. The pad is relative, so it can be loose. */
+    public static final float RETOUCH_DP = 80;
     /** One wheel notch, in Windows' high-resolution scroll units. */
     public static final short NOTCH = 120;
 
@@ -20,6 +29,9 @@ public final class TouchpadGesture {
     public enum Gesture { CLICK, RIGHT_CLICK, SCROLL, DRAG }
 
     public interface Learner { void used(Gesture gesture); }
+
+    /** Hears the drag take hold (the left button goes down) and let go. */
+    public interface DragWatcher { void dragging(boolean on); }
 
     public interface Output {
         void move(short x, short y);
@@ -36,6 +48,7 @@ public final class TouchpadGesture {
     // pendingTap: a left tap not yet sent. armed: a second touch on that tap, not yet a drag or a tap.
     private boolean dragging, active, moved, lifted, pendingTap, armed;
     private Learner learner;
+    private DragWatcher dragWatcher;
     private float speed = 1f;
     private boolean natural = true;
     private float stripY, stripOrigin, stripHeight, stripRemainder;
@@ -52,6 +65,11 @@ public final class TouchpadGesture {
 
     private void learned(Gesture gesture) { if (learner != null) learner.used(gesture); }
 
+    public void setDragWatcher(DragWatcher watcher) { this.dragWatcher = watcher; }
+
+    /** True while a drag holds the left button. */
+    public boolean isDragging() { return dragging; }
+
     /** Pointer speed: 1 is the default, 0.5 half, 2 double. */
     public void setSpeed(float speed) { this.speed = Math.max(0.25f, Math.min(4f, speed)); }
 
@@ -60,7 +78,7 @@ public final class TouchpadGesture {
 
     public void down(float x, float y, long time) {
         cancel();
-        boolean second = pendingTap && time - lastTap <= DOUBLE_TAP_MS && Math.hypot(x - tapX, y - tapY) <= slop * 3;
+        boolean second = pendingTap && time - lastTap <= DOUBLE_TAP_MS && Math.hypot(x - tapX, y - tapY) <= RETOUCH_DP;
         if (pendingTap && !second) click(false);
         pendingTap = false;
         armed = second;
@@ -87,8 +105,7 @@ public final class TouchpadGesture {
         originX = x;
         originY = y;
         if (dragging) {
-            output.button(false, false);
-            dragging = false;
+            endDrag();
             moved = true;
         }
     }
@@ -102,12 +119,7 @@ public final class TouchpadGesture {
         moved |= travel > slop;
         float gain = acceleration(dx, dy, time - lastMove);
         lastMove = time;
-        if (armed && moved) {
-            armed = false;
-            dragging = true;
-            output.button(false, true);
-            learned(Gesture.DRAG);
-        }
+        if (armed && moved) startDrag();
         if (!moved && !dragging) return;
         if (count == 2) {
             // Natural scrolling on both axes: the page follows the fingers.
@@ -132,14 +144,13 @@ public final class TouchpadGesture {
     public void up(long time) {
         if (!active) return;
         if (dragging) {
-            output.button(false, false);
-            dragging = false;
+            endDrag();
         } else if (armed) {
             // Two quick taps: a double-click.
             armed = false;
             click(false);
             click(false);
-        } else if (!moved && maxPointers <= 2 && time - started <= 250) {
+        } else if (!moved && maxPointers <= 2 && time - started <= TAP_MS) {
             if (maxPointers == 2) {
                 click(true);
             } else {
@@ -160,6 +171,29 @@ public final class TouchpadGesture {
         if (!pendingTap) return;
         pendingTap = false;
         click(false);
+    }
+
+    /** True while a second touch waits for {@link #holdTimeout()} to become a drag. */
+    public boolean isArmed() { return active && armed; }
+
+    /** The second touch stayed down: the drag takes hold before the finger moves. */
+    public void holdTimeout() {
+        if (active && armed && !lifted) startDrag();
+    }
+
+    private void startDrag() {
+        armed = false;
+        dragging = true;
+        output.button(false, true);
+        learned(Gesture.DRAG);
+        if (dragWatcher != null) dragWatcher.dragging(true);
+    }
+
+    private void endDrag() {
+        if (!dragging) return;
+        dragging = false;
+        output.button(false, false);
+        if (dragWatcher != null) dragWatcher.dragging(false);
     }
 
     public void stripDown(float y, float height, long time) {
@@ -199,8 +233,8 @@ public final class TouchpadGesture {
     public void stripCancel() { stripActive = false; }
 
     public void cancel() {
-        if (dragging) output.button(false, false);
-        active = dragging = moved = lifted = armed = false;
+        endDrag();
+        active = moved = lifted = armed = false;
         travel = remainderX = remainderY = scrollX = scrollY = 0;
     }
 

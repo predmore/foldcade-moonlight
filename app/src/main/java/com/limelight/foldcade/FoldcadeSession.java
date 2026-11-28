@@ -551,14 +551,25 @@ public final class FoldcadeSession implements NvHTTP.RequestTransport {
     }
 
     /**
-     * The pill on the game's screen: where the controller is, or that its stick is the mouse.
-     * The companion calls this each second too, since a long Start press can turn the mouse off.
+     * The pill on the game's screen: a trackpad drag holding the left button, where the controller
+     * is, or that its stick is the mouse. The companion calls this each second too, since a long
+     * Start press can turn the mouse off.
      */
     void updatePill() {
         if (stream == null) return;
-        if (router.companionOwns()) stream.showPill(FoldcadeStreamActivity.Pill.CONTROLLER_AWAY);
+        if (dragging) stream.showPill(FoldcadeStreamActivity.Pill.DRAGGING);
+        else if (router.companionOwns()) stream.showPill(FoldcadeStreamActivity.Pill.CONTROLLER_AWAY);
         else if (padMouse()) stream.showPill(FoldcadeStreamActivity.Pill.STICK_MOUSE);
         else stream.showPill(null);
+    }
+
+    private boolean dragging;
+
+    /** A trackpad drag took hold of the left button, or let go. */
+    void setDragging(boolean on) {
+        if (dragging == on) return;
+        dragging = on;
+        updatePill();
     }
 
     boolean padMouse() { return simulated ? simulatedMouse : stream != null && stream.padMouse(); }

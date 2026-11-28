@@ -141,6 +141,14 @@ open class CompanionActivity : ComponentActivity(), FoldcadeSession.CompanionVie
         }, ViewConfiguration.get(this).scaledTouchSlop / resources.displayMetrics.density)
         applyTrackpadSettings()
         gesture.setLearner { used -> handler.post { learn(used) } }
+        // A drag taking hold is felt and seen on both screens, since eyes are on the game while dragging.
+        gesture.setDragWatcher { on ->
+            ui.dragging = on
+            s.setDragging(on)
+            val view = window.decorView
+            if (on) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            else if (Build.VERSION.SDK_INT >= 30) view.performHapticFeedback(HapticFeedbackConstants.GESTURE_END)
+        }
 
         val scale = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         val fold = Fold(s.appearance, scale)
