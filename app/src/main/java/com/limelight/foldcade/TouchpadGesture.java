@@ -5,8 +5,9 @@ package com.limelight.foldcade;
  *
  * A left tap is held for {@link #DOUBLE_TAP_MS} so a second touch can turn it into a drag without
  * the PC seeing a double-click first. The owner calls {@link #tapTimeout()} once that window passes.
- * A quick second tap still sends a double-click. A second touch that slides, or stays down for
- * {@link #HOLD_MS}, presses the left button: the drag. The owner calls {@link #holdTimeout()} once
+ * A quick second tap still sends a double-click. A second touch that stays down for {@link #HOLD_MS}
+ * presses the left button: the drag. One that lands close to the tap may also slide straight
+ * into the drag; one farther off that slides first was a click and then a cursor move. The owner calls {@link #holdTimeout()} once
  * that hold passes, and a {@link DragWatcher} hears when the button goes down and comes back up.
  *
  * The scroll strip at the pad's edge is a wheel: sliding toward its bottom scrolls down, and a
@@ -18,9 +19,9 @@ public final class TouchpadGesture {
     public static final long DOUBLE_TAP_MS = 350;
     /** The longest touch that still counts as a tap. */
     public static final long TAP_MS = 300;
-    /** How long the second touch stays down before the drag takes hold without moving. */
-    public static final long HOLD_MS = 200;
-    /** How far from the tap the second touch may land, in dp. The pad is relative, so it can be loose. */
+    /** How long the second touch stays down before the drag takes hold. No shorter than a tap, so a slow double-tap stays one. */
+    public static final long HOLD_MS = TAP_MS;
+    /** How far from the tap the second touch may land and still hold into a drag, in dp. */
     public static final float RETOUCH_DP = 80;
     /** One wheel notch, in Windows' high-resolution scroll units. */
     public static final short NOTCH = 120;
@@ -47,6 +48,8 @@ public final class TouchpadGesture {
     private int maxPointers;
     // pendingTap: a left tap not yet sent. armed: a second touch on that tap, not yet a drag or a tap.
     private boolean dragging, active, moved, lifted, pendingTap, armed;
+    // armedNear: the second touch landed within a few slops of the tap, so sliding drags too.
+    private boolean armedNear;
     private Learner learner;
     private DragWatcher dragWatcher;
     private float speed = 1f;
@@ -78,7 +81,9 @@ public final class TouchpadGesture {
 
     public void down(float x, float y, long time) {
         cancel();
-        boolean second = pendingTap && time - lastTap <= DOUBLE_TAP_MS && Math.hypot(x - tapX, y - tapY) <= RETOUCH_DP;
+        double distance = Math.hypot(x - tapX, y - tapY);
+        boolean second = pendingTap && time - lastTap <= DOUBLE_TAP_MS && distance <= RETOUCH_DP;
+        armedNear = distance <= slop * 3;
         if (pendingTap && !second) click(false);
         pendingTap = false;
         armed = second;
@@ -119,7 +124,11 @@ public final class TouchpadGesture {
         moved |= travel > slop;
         float gain = acceleration(dx, dy, time - lastMove);
         lastMove = time;
-        if (armed && moved) startDrag();
+        if (armed && moved) {
+            // Far from the tap, sliding is the cursor moving on after a click, not a drag.
+            if (armedNear) startDrag();
+            else { armed = false; click(false); }
+        }
         if (!moved && !dragging) return;
         if (count == 2) {
             // Natural scrolling on both axes: the page follows the fingers.

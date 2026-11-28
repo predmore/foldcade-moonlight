@@ -200,6 +200,8 @@ open class CompanionActivity : ComponentActivity(), FoldcadeSession.CompanionVie
     private fun refresh() {
         val s = session ?: return
         ui.stats = s.stats
+        // A gesture begun while the stream restarted sent its button to no stream; start the new one clean.
+        if (ui.restarting && !s.restarting) gesture.cancel()
         ui.restarting = s.restarting
         val sinceRestart = SystemClock.uptimeMillis() - s.restartedAt
         ui.applied = if (s.restartedAt > 0 && sinceRestart < APPLIED_MS) CompanionSettings.streamSummary(store, topScreen) else null
@@ -548,6 +550,7 @@ open class CompanionActivity : ComponentActivity(), FoldcadeSession.CompanionVie
     override fun restart() {
         val s = session ?: return
         closeSheet()
+        gesture.cancel()
         s.restartStream()
         refresh()
     }

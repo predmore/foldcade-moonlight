@@ -86,16 +86,34 @@ public class TouchpadGestureTest {
         assertEquals(List.of("left:true", "left:false"), events);
     }
 
-    @Test public void secondTouchMayLandAFingerOrTwoAwayAndStillDrag() {
+    @Test public void secondTouchAFingerOrTwoAwayHoldsIntoADrag() {
         pad.down(0, 0, 0);
         pad.up(80);
-        // Within the retouch radius: a drag, with no click first.
+        // Past the old fingertip radius but within the retouch radius: holding takes hold.
         pad.down(60, 30, 400);
-        pad.move(80, 30, 1, 430);
-        pad.up(500);
+        assertTrue(pad.isArmed());
+        pad.holdTimeout();
+        pad.move(80, 30, 1, 800);
+        pad.up(900);
         assertEquals("left:true", events.get(0));
+        assertTrue(events.get(1).startsWith("move:"));
         assertEquals("left:false", events.get(events.size() - 1));
-        assertEquals(1, events.stream().filter(e -> e.startsWith("left:")).count() / 2);
+    }
+
+    @Test public void slidingSecondTouchAwayFromTheTapIsAClickThenAMove() {
+        pad.down(0, 0, 0);
+        pad.up(80);
+        // A quick click, then the cursor moves on: no drag that could carry a window.
+        pad.down(55, 0, 260);
+        pad.move(85, 0, 1, 280);
+        pad.up(330);
+        assertEquals(List.of("left:true", "left:false"), events.subList(0, 2));
+        assertTrue(events.subList(2, events.size()).stream().allMatch(e -> e.startsWith("move:")));
+        assertFalse(pad.isDragging());
+    }
+
+    @Test public void holdIsNoShorterThanATapSoSlowDoubleTapsStayDoubleClicks() {
+        assertTrue(TouchpadGesture.HOLD_MS >= TouchpadGesture.TAP_MS);
     }
 
     @Test public void secondTouchFarAwayIsAClickThenAMove() {
