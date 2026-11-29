@@ -151,7 +151,8 @@ internal fun Trackpad(
                                     drawCircle(fold.ink.copy(alpha = 0.5f * strength * (1f - held)), 4.dp.toPx(), p)
                                     if (held > 0f) {
                                         // The grip: a teal ring that closes in on the finger as the drag takes hold.
-                                        drawCircle(fold.on.copy(alpha = 0.9f * held * strength), (34f - 12f * held).dp.toPx(), p, style = Stroke(3.dp.toPx()))
+                                        // Wide enough to show around a thumb, not hide under it.
+                                        drawCircle(fold.on.copy(alpha = 0.9f * held * strength), (52f - 12f * held).dp.toPx(), p, style = Stroke(3.dp.toPx()))
                                         drawCircle(fold.on.copy(alpha = held * strength), 6.dp.toPx(), p)
                                     }
                                 }
@@ -234,7 +235,8 @@ internal fun Trackpad(
                 ) { DragTag() }
                 if (!compact) {
                     Row(
-                        Modifier.align(Alignment.BottomStart).padding(14.dp),
+                        // A drag is when the hints matter least; they fade under the grip.
+                        Modifier.align(Alignment.BottomStart).padding(14.dp).graphicsLayer { alpha = 1f - 0.8f * held },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // A retired hint fades and folds away; the rest slide together, leaving no hole.
@@ -242,7 +244,7 @@ internal fun Trackpad(
                         AnimatedVisibility(TouchpadGesture.Gesture.CLICK !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.One, "Click") }
                         AnimatedVisibility(TouchpadGesture.Gesture.RIGHT_CLICK !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.Two, "Right-click") }
                         AnimatedVisibility(TouchpadGesture.Gesture.SCROLL !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.TwoMoving, "Scroll") }
-                        AnimatedVisibility(TouchpadGesture.Gesture.DRAG !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.DoubleTap, "Drag") }
+                        AnimatedVisibility(TouchpadGesture.Gesture.DRAG_HOLD !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.TapThenHold, "Tap, then hold to drag") }
                     }
                 }
             }
@@ -267,7 +269,7 @@ private fun DragTag() {
     ) {
         Box(Modifier.size(8.dp).drawBehind { drawCircle(fold.on) })
         Gap(width = 7.dp)
-        BasicText("Dragging · lift to drop", style = fold.small.copy(color = fold.ink), maxLines = 1)
+        BasicText(androidx.compose.ui.res.stringResource(com.limelight.R.string.foldcade_dragging), style = fold.small.copy(color = fold.ink), maxLines = 1)
     }
 }
 
@@ -277,11 +279,11 @@ private fun Modifier.background(fold: Fold): Modifier = drawBehind {
     drawRect(Brush.verticalGradient(listOf(fold.ringStart.copy(alpha = 0.05f), Color.Transparent), endY = size.height * 0.5f))
 }
 
-internal enum class Fingers { One, Two, TwoMoving, DoubleTap }
+internal enum class Fingers { One, Two, TwoMoving, TapThenHold }
 
 /**
  * A gesture as fingertips, and what it does: one dot clicks, two right-click, two with an
- * up-and-down arrow scroll, and a dot in two rings is a double tap, which drags. Shown until
+ * up-and-down arrow scroll, and a faint dot then a ringed one is tap, then hold, which drags. Shown until
  * the pad's first use.
  */
 @Composable
@@ -289,7 +291,7 @@ private fun PadHint(fingers: Fingers, label: String) {
     val fold = LocalFold.current
     // The gap after each hint belongs to it, so it folds away with the hint.
     Row(Modifier.padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(if (fingers == Fingers.One || fingers == Fingers.DoubleTap) 20.dp else 32.dp).height(22.dp).drawBehind {
+        Box(Modifier.width(if (fingers == Fingers.One) 20.dp else 32.dp).height(22.dp).drawBehind {
             val ink = fold.ink.copy(alpha = 0.7f)
             val r = 3.2.dp.toPx()
             val cy = size.height / 2f
@@ -311,11 +313,12 @@ private fun PadHint(fingers: Fingers, label: String) {
                     drawLine(ink, Offset(x - a, cy + 8.dp.toPx() - a), Offset(x, cy + 8.dp.toPx()), stroke, StrokeCap.Round)
                     drawLine(ink, Offset(x + a, cy + 8.dp.toPx() - a), Offset(x, cy + 8.dp.toPx()), stroke, StrokeCap.Round)
                 }
-                Fingers.DoubleTap -> {
-                    val c = Offset(size.width / 2f, cy)
-                    drawCircle(ink, r * 0.85f, c)
-                    drawCircle(ink, r * 1.9f, c, style = Stroke(1.2.dp.toPx()))
-                    drawCircle(ink.copy(alpha = 0.4f), r * 2.9f, c, style = Stroke(1.2.dp.toPx()))
+                Fingers.TapThenHold -> {
+                    // The tap, done, then the finger held in the grip ring the drag shows.
+                    drawCircle(fold.ink.copy(alpha = 0.35f), r, Offset(size.width / 2f - 9.dp.toPx(), cy))
+                    val held = Offset(size.width / 2f + 7.dp.toPx(), cy)
+                    drawCircle(ink, r, held)
+                    drawCircle(ink, r * 1.9f, held, style = Stroke(1.2.dp.toPx()))
                 }
             }
         })

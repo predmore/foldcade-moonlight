@@ -26,8 +26,12 @@ public final class TouchpadGesture {
     /** One wheel notch, in Windows' high-resolution scroll units. */
     public static final short NOTCH = 120;
 
-    /** The gestures the pad's hints teach, each reported the first time and every time it happens. */
-    public enum Gesture { CLICK, RIGHT_CLICK, SCROLL, DRAG }
+    /**
+     * The gestures the pad's hints teach, each reported the first time and every time it happens.
+     * Names are stored once learned. DRAG_HOLD replaced DRAG when its hint began teaching the
+     * hold, so players who retired the old double-tap hint see the new one once.
+     */
+    public enum Gesture { CLICK, RIGHT_CLICK, SCROLL, DRAG_HOLD }
 
     public interface Learner { void used(Gesture gesture); }
 
@@ -194,7 +198,7 @@ public final class TouchpadGesture {
         armed = false;
         dragging = true;
         output.button(false, true);
-        learned(Gesture.DRAG);
+        learned(Gesture.DRAG_HOLD);
         if (dragWatcher != null) dragWatcher.dragging(true);
     }
 

@@ -250,7 +250,7 @@ public class TouchpadGestureTest {
         pad.down(0, 0, 3000); pad.pointers(2, 0, 0, false); pad.move(0, 20, 2, 3030); pad.up(3060);
         pad.down(0, 0, 4000); pad.up(4050); pad.down(0, 0, 4150); pad.move(20, 0, 1, 4180); pad.up(4300);
         assertEquals(List.of(TouchpadGesture.Gesture.CLICK, TouchpadGesture.Gesture.RIGHT_CLICK,
-                TouchpadGesture.Gesture.SCROLL, TouchpadGesture.Gesture.DRAG), learned);
+                TouchpadGesture.Gesture.SCROLL, TouchpadGesture.Gesture.DRAG_HOLD), learned);
         // The scroll strip counts as scrolling too.
         learned.clear();
         pad.stripDown(20, 200, 5000); pad.stripUp(5100);
