@@ -182,6 +182,20 @@ public class TouchpadGestureTest {
         assertEquals(events.stream().filter("left:true"::equals).count(), events.stream().filter("left:false"::equals).count());
     }
 
+    @Test public void resetDropsAWaitingTapWithoutClicking() {
+        pad.down(0, 0, 0);
+        pad.up(80);
+        pad.reset();
+        assertFalse(pad.hasPendingTap());
+        pad.tapTimeout();
+        // The next touch near it is a fresh touch, not the second half of a drag.
+        pad.down(0, 0, 200);
+        assertFalse(pad.isArmed());
+        pad.move(20, 0, 1, 230);
+        pad.up(300);
+        assertTrue(events.stream().allMatch(e -> e.startsWith("move:")));
+    }
+
     @Test public void horizontalScrollFollowsFingers() {
         pad.down(0, 0, 0);
         pad.pointers(2, 0, 0, false);

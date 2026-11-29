@@ -245,6 +245,16 @@ public final class TouchpadGesture {
 
     public void stripCancel() { stripActive = false; }
 
+    /**
+     * Forgets everything, a tap still waiting to become a click included, without sending it: a new
+     * stream starts clean. Unlike {@link #cancel()}, which a new touch calls and which keeps that tap.
+     */
+    public void reset() {
+        cancel();
+        pendingTap = false;
+        lastTap = -1000;
+    }
+
     public void cancel() {
         endDrag();
         active = moved = lifted = armed = false;
