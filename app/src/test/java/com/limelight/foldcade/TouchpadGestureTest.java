@@ -86,6 +86,116 @@ public class TouchpadGestureTest {
         assertEquals(List.of("left:true", "left:false"), events);
     }
 
+    @Test public void secondTouchAFingerOrTwoAwayHoldsIntoADrag() {
+        pad.down(0, 0, 0);
+        pad.up(80);
+        // Past the old fingertip radius but within the retouch radius: holding takes hold.
+        pad.down(60, 30, 400);
+        assertTrue(pad.isArmed());
+        pad.holdTimeout();
+        pad.move(80, 30, 1, 800);
+        pad.up(900);
+        assertEquals("left:true", events.get(0));
+        assertTrue(events.get(1).startsWith("move:"));
+        assertEquals("left:false", events.get(events.size() - 1));
+    }
+
+    @Test public void slidingSecondTouchAwayFromTheTapIsAClickThenAMove() {
+        pad.down(0, 0, 0);
+        pad.up(80);
+        // A quick click, then the cursor moves on: no drag that could carry a window.
+        pad.down(55, 0, 260);
+        pad.move(85, 0, 1, 280);
+        pad.up(330);
+        assertEquals(List.of("left:true", "left:false"), events.subList(0, 2));
+        assertTrue(events.subList(2, events.size()).stream().allMatch(e -> e.startsWith("move:")));
+        assertFalse(pad.isDragging());
+    }
+
+    @Test public void holdIsNoShorterThanATapSoSlowDoubleTapsStayDoubleClicks() {
+        assertTrue(TouchpadGesture.HOLD_MS >= TouchpadGesture.TAP_MS);
+    }
+
+    @Test public void secondTouchFarAwayIsAClickThenAMove() {
+        pad.down(0, 0, 0);
+        pad.up(80);
+        pad.down(TouchpadGesture.RETOUCH_DP + 10, 0, 200);
+        pad.move(TouchpadGesture.RETOUCH_DP + 40, 0, 1, 230);
+        pad.up(300);
+        assertEquals(List.of("left:true", "left:false"), events.subList(0, 2));
+        assertTrue(events.subList(2, events.size()).stream().allMatch(e -> e.startsWith("move:")));
+    }
+
+    @Test public void slowishTapStillClicks() {
+        pad.down(0, 0, 0);
+        pad.up(TouchpadGesture.TAP_MS - 20);
+        pad.tapTimeout();
+        assertEquals(List.of("left:true", "left:false"), events);
+    }
+
+    @Test public void holdingTheSecondTouchTakesHoldBeforeMoving() {
+        List<Boolean> watched = new ArrayList<>();
+        pad.setDragWatcher(watched::add);
+        pad.down(0, 0, 0);
+        pad.up(80);
+        pad.down(0, 0, 200);
+        assertTrue(pad.isArmed());
+        pad.holdTimeout();
+        assertFalse(pad.isArmed());
+        assertTrue(pad.isDragging());
+        assertEquals(List.of("left:true"), events);
+        assertEquals(List.of(true), watched);
+        // Once held, even a small move goes to the cursor.
+        pad.move(3, 0, 1, 500);
+        assertTrue(events.get(1).startsWith("move:"));
+        pad.up(700);
+        assertEquals("left:false", events.get(events.size() - 1));
+        assertEquals(List.of(true, false), watched);
+        assertFalse(pad.isDragging());
+    }
+
+    @Test public void holdTimeoutAfterAQuickSecondTapDoesNothing() {
+        pad.down(0, 0, 0);
+        pad.up(50);
+        pad.down(0, 0, 150);
+        pad.up(220);
+        pad.holdTimeout();
+        assertEquals(List.of("left:true", "left:false", "left:true", "left:false"), events);
+    }
+
+    @Test public void holdTimeoutOnAPlainTouchDoesNothing() {
+        pad.down(0, 0, 0);
+        assertFalse(pad.isArmed());
+        pad.holdTimeout();
+        pad.up(1000);
+        assertTrue(events.isEmpty());
+    }
+
+    @Test public void watcherHearsEveryWayADragEnds() {
+        List<Boolean> watched = new ArrayList<>();
+        pad.setDragWatcher(watched::add);
+        // Cancelled.
+        pad.down(0, 0, 0); pad.up(50); pad.down(0, 0, 150); pad.move(20, 0, 1, 180); pad.cancel();
+        // A second finger lands.
+        pad.down(0, 0, 1000); pad.up(1050); pad.down(0, 0, 1150); pad.holdTimeout(); pad.pointers(2, 10, 0, false); pad.up(1400);
+        assertEquals(List.of(true, false, true, false), watched);
+        assertEquals(events.stream().filter("left:true"::equals).count(), events.stream().filter("left:false"::equals).count());
+    }
+
+    @Test public void resetDropsAWaitingTapWithoutClicking() {
+        pad.down(0, 0, 0);
+        pad.up(80);
+        pad.reset();
+        assertFalse(pad.hasPendingTap());
+        pad.tapTimeout();
+        // The next touch near it is a fresh touch, not the second half of a drag.
+        pad.down(0, 0, 200);
+        assertFalse(pad.isArmed());
+        pad.move(20, 0, 1, 230);
+        pad.up(300);
+        assertTrue(events.stream().allMatch(e -> e.startsWith("move:")));
+    }
+
     @Test public void horizontalScrollFollowsFingers() {
         pad.down(0, 0, 0);
         pad.pointers(2, 0, 0, false);
@@ -154,7 +264,7 @@ public class TouchpadGestureTest {
         pad.down(0, 0, 3000); pad.pointers(2, 0, 0, false); pad.move(0, 20, 2, 3030); pad.up(3060);
         pad.down(0, 0, 4000); pad.up(4050); pad.down(0, 0, 4150); pad.move(20, 0, 1, 4180); pad.up(4300);
         assertEquals(List.of(TouchpadGesture.Gesture.CLICK, TouchpadGesture.Gesture.RIGHT_CLICK,
-                TouchpadGesture.Gesture.SCROLL, TouchpadGesture.Gesture.DRAG), learned);
+                TouchpadGesture.Gesture.SCROLL, TouchpadGesture.Gesture.DRAG_HOLD), learned);
         // The scroll strip counts as scrolling too.
         learned.clear();
         pad.stripDown(20, 200, 5000); pad.stripUp(5100);

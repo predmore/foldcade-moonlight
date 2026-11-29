@@ -3,10 +3,12 @@ package com.limelight.foldcade.ui
 import android.view.MotionEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -31,8 +33,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -43,6 +47,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,6 +66,9 @@ internal interface PadButtons { fun button(right: Boolean, down: Boolean) }
  * The PC trackpad: a glass surface with a fine dot grid, a light under each finger, a scroll
  * strip at the right edge that works like a wheel, and two click buttons along the bottom.
  * It draws only while touched; at rest it is a cached picture.
+ *
+ * While a drag holds the left button, the pad says so in teal, the held color: a ring around the
+ * finger, a teal edge, a "Dragging" tag, and the Click button lit as if pressed.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -68,6 +77,8 @@ internal fun Trackpad(
     buttons: PadButtons,
     /** Gestures already used: their hints are gone. The rest stay until each is used. */
     learned: Set<TouchpadGesture.Gesture>,
+    /** A drag holds the left button. */
+    dragging: Boolean,
     description: String,
     modifier: Modifier = Modifier,
     /** Typing's short pad: no hints and no click buttons, a narrower strip. */
@@ -80,13 +91,31 @@ internal fun Trackpad(
     var lastFingers by remember { mutableStateOf<List<Offset>>(emptyList()) }
     val glow = remember { androidx.compose.animation.core.Animatable(0f) }
     var tapJob by remember { mutableStateOf<Job?>(null) }
+    var holdJob by remember { mutableStateOf<Job?>(null) }
+    val held by eased(if (dragging) 1f else 0f, fold.durationShort)
+    // The pointers that landed on the pad. Compose hands the pad Android's whole event, so a
+    // finger holding Click arrives here too, and must neither count as a pad finger nor hide one.
+    val padIds = remember { HashSet<Int>() }
+    val bounds = remember { FloatArray(2) }
+    // The Dragging tag steps aside, fading, while the finger is up under it.
+    val underTag by remember { derivedStateOf { fingers.any { it.y < 64f } } }
+    val tagAlpha by eased(if (underTag) 0.2f else 1f, fold.durationFocus)
     val shape = RoundedCornerShape(22.dp)
 
     Column(
         modifier
             .clip(shape)
             .background(fold)
-            .border(1.dp, fold.ink.copy(alpha = fold.borderAlpha), shape),
+            .border(1.dp, fold.ink.copy(alpha = fold.borderAlpha), shape)
+            .drawWithContent {
+                drawContent()
+                if (held > 0f) {
+                    val inset = 1.dp.toPx()
+                    drawRoundRect(fold.on.copy(alpha = 0.75f * held), Offset(inset, inset),
+                        androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+                        CornerRadius(22.dp.toPx() - inset), style = Stroke(2.dp.toPx()))
+                }
+            },
     ) {
         Row(Modifier.weight(1f).fillMaxWidth()) {
             // The pad proper.
@@ -95,6 +124,9 @@ internal fun Trackpad(
                     .weight(1f)
                     .fillMaxHeight()
                     .semantics { contentDescription = description }
+                    .onSizeChanged { bounds[0] = it.width.toFloat(); bounds[1] = it.height.toFloat() }
+                    // The finger's light and grip stay on the pad, off the strip beside it.
+                    .clipToBounds()
                     .drawWithCache {
                         // The dot grid is built once per size and reused for every frame.
                         val step = 18.dp.toPx()
@@ -116,55 +148,95 @@ internal fun Trackpad(
                                     val r = 64.dp.toPx()
                                     drawCircle(Brush.radialGradient(listOf(fold.ringStart.copy(alpha = 0.34f * strength), fold.ringEnd.copy(alpha = 0.12f * strength), Color.Transparent),
                                         center = p, radius = r), r, p)
-                                    drawCircle(fold.ink.copy(alpha = 0.5f * strength), 4.dp.toPx(), p)
+                                    drawCircle(fold.ink.copy(alpha = 0.5f * strength * (1f - held)), 4.dp.toPx(), p)
+                                    if (held > 0f) {
+                                        // The grip: a teal ring that closes in on the finger as the drag takes hold.
+                                        // Wide enough to show around a thumb, not hide under it.
+                                        drawCircle(fold.on.copy(alpha = 0.9f * held * strength), (52f - 12f * held).dp.toPx(), p, style = Stroke(3.dp.toPx()))
+                                        drawCircle(fold.on.copy(alpha = held * strength), 6.dp.toPx(), p)
+                                    }
                                 }
                             }
                         }
                     }
                     .pointerInteropFilter { event ->
+                        val action = event.actionMasked
+                        val id = event.getPointerId(event.actionIndex)
+                        when (action) {
+                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                                if (action == MotionEvent.ACTION_DOWN) padIds.clear()
+                                val px = event.getX(event.actionIndex)
+                                val py = event.getY(event.actionIndex)
+                                if (px < 0f || py < 0f || px >= bounds[0] || py >= bounds[1]) return@pointerInteropFilter true
+                                padIds += id
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (id !in padIds) return@pointerInteropFilter true
+                            else -> if (padIds.isEmpty()) return@pointerInteropFilter true
+                        }
+                        // The pad's own fingers, a lifting one included, as the gesture expects.
                         var x = 0f
                         var y = 0f
-                        val count = event.pointerCount
-                        val points = ArrayList<Offset>(count)
-                        for (i in 0 until count) {
+                        val points = ArrayList<Offset>(padIds.size)
+                        var lifting = -1
+                        for (i in 0 until event.pointerCount) {
+                            val pointer = event.getPointerId(i)
+                            if (pointer !in padIds) continue
+                            if (pointer == id && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP)) lifting = points.size
                             x += event.getX(i); y += event.getY(i)
                             points += Offset(event.getX(i) / density, event.getY(i) / density)
                         }
+                        val count = points.size
+                        if (count == 0) return@pointerInteropFilter true
                         x /= count * density
                         y /= count * density
-                        when (event.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> {
+                        when (action) {
+                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> if (count == 1) {
                                 tapJob?.cancel()
+                                holdJob?.cancel()
                                 gesture.down(x, y, event.eventTime)
-                                scope.launch { glow.snapTo(1f) }
-                            }
-                            MotionEvent.ACTION_POINTER_DOWN -> gesture.pointers(count, x, y, false)
-                            MotionEvent.ACTION_POINTER_UP -> gesture.pointers(count, x, y, true)
-                            MotionEvent.ACTION_MOVE -> gesture.move(x, y, count, event.eventTime)
-                            MotionEvent.ACTION_UP -> {
-                                gesture.up(event.eventTime)
-                                if (gesture.hasPendingTap()) tapJob = scope.launch {
-                                    delay(TouchpadGesture.DOUBLE_TAP_MS)
-                                    gesture.tapTimeout()
+                                if (gesture.isArmed()) holdJob = scope.launch {
+                                    delay(TouchpadGesture.HOLD_MS)
+                                    gesture.holdTimeout()
                                 }
+                                scope.launch { glow.snapTo(1f) }
+                            } else gesture.pointers(count, x, y, false)
+                            MotionEvent.ACTION_MOVE -> gesture.move(x, y, count, event.eventTime)
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                                padIds -= id
+                                if (count == 1) {
+                                    holdJob?.cancel()
+                                    gesture.up(event.eventTime)
+                                    if (gesture.hasPendingTap()) tapJob = scope.launch {
+                                        delay(TouchpadGesture.DOUBLE_TAP_MS)
+                                        gesture.tapTimeout()
+                                    }
+                                } else gesture.pointers(count, x, y, true)
                             }
-                            MotionEvent.ACTION_CANCEL -> gesture.cancel()
+                            MotionEvent.ACTION_CANCEL -> {
+                                padIds.clear()
+                                holdJob?.cancel()
+                                gesture.cancel()
+                            }
                         }
-                        val ended = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL
-                        if (ended) {
+                        if (padIds.isEmpty()) {
                             lastFingers = points
                             fingers = emptyList()
                             scope.launch { steady { glow.animateTo(0f, fold.leaveSpec(fold.durationIsland)) } }
                         } else {
-                            fingers = if (event.actionMasked == MotionEvent.ACTION_POINTER_UP)
-                                points.filterIndexed { i, _ -> i != event.actionIndex } else points
+                            fingers = if (lifting >= 0) points.filterIndexed { i, _ -> i != lifting } else points
                         }
                         true
                     },
             ) {
+                // The plain overload: this Box sits in the pad's Row, whose scoped one would win.
+                androidx.compose.animation.AnimatedVisibility(
+                    dragging, Modifier.align(Alignment.TopCenter).padding(top = if (compact) 8.dp else 12.dp).graphicsLayer { alpha = tagAlpha },
+                    enter = fadeIn(tween(fold.duration(fold.durationShort))), exit = fadeOut(tween(fold.duration(fold.durationFocus))),
+                ) { DragTag() }
                 if (!compact) {
                     Row(
-                        Modifier.align(Alignment.BottomStart).padding(14.dp),
+                        // A drag is when the hints matter least; they fade under the grip.
+                        Modifier.align(Alignment.BottomStart).padding(14.dp).graphicsLayer { alpha = 1f - 0.8f * held },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // A retired hint fades and folds away; the rest slide together, leaving no hole.
@@ -172,13 +244,32 @@ internal fun Trackpad(
                         AnimatedVisibility(TouchpadGesture.Gesture.CLICK !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.One, "Click") }
                         AnimatedVisibility(TouchpadGesture.Gesture.RIGHT_CLICK !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.Two, "Right-click") }
                         AnimatedVisibility(TouchpadGesture.Gesture.SCROLL !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.TwoMoving, "Scroll") }
-                        AnimatedVisibility(TouchpadGesture.Gesture.DRAG !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.DoubleTap, "Drag") }
+                        AnimatedVisibility(TouchpadGesture.Gesture.DRAG_HOLD !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.TapThenHold, "Tap, then hold\u00A0to\u00A0drag", wraps = true) }
                     }
                 }
             }
             ScrollStrip(gesture, Modifier.width(if (compact) 40.dp else 46.dp).fillMaxHeight(), compact)
         }
-        if (!compact) ClickBar(buttons, Modifier.fillMaxWidth().height(44.dp))
+        if (!compact) ClickBar(buttons, dragging, Modifier.fillMaxWidth().height(44.dp))
+    }
+}
+
+/** The tag a drag shows at the top of the pad: the button is held, and lifting lets go. */
+@Composable
+private fun DragTag() {
+    val fold = LocalFold.current
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier
+            .clip(shape)
+            .drawBehind { drawRect(fold.background.copy(alpha = 0.85f)); drawRect(fold.on.copy(alpha = 0.14f)) }
+            .border(1.dp, fold.on.copy(alpha = 0.5f), shape)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).drawBehind { drawCircle(fold.on) })
+        Gap(width = 7.dp)
+        BasicText(androidx.compose.ui.res.stringResource(com.limelight.R.string.foldcade_dragging), style = fold.small.copy(color = fold.ink), maxLines = 1)
     }
 }
 
@@ -188,19 +279,19 @@ private fun Modifier.background(fold: Fold): Modifier = drawBehind {
     drawRect(Brush.verticalGradient(listOf(fold.ringStart.copy(alpha = 0.05f), Color.Transparent), endY = size.height * 0.5f))
 }
 
-internal enum class Fingers { One, Two, TwoMoving, DoubleTap }
+internal enum class Fingers { One, Two, TwoMoving, TapThenHold }
 
 /**
  * A gesture as fingertips, and what it does: one dot clicks, two right-click, two with an
- * up-and-down arrow scroll, and a dot in two rings is a double tap, which drags. Shown until
+ * up-and-down arrow scroll, and a faint dot then a ringed one is tap, then hold, which drags. Shown until
  * the pad's first use.
  */
 @Composable
-private fun PadHint(fingers: Fingers, label: String) {
+private fun PadHint(fingers: Fingers, label: String, wraps: Boolean = false) {
     val fold = LocalFold.current
     // The gap after each hint belongs to it, so it folds away with the hint.
     Row(Modifier.padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(if (fingers == Fingers.One || fingers == Fingers.DoubleTap) 20.dp else 32.dp).height(22.dp).drawBehind {
+        Box(Modifier.width(if (fingers == Fingers.One) 20.dp else 32.dp).height(22.dp).drawBehind {
             val ink = fold.ink.copy(alpha = 0.7f)
             val r = 3.2.dp.toPx()
             val cy = size.height / 2f
@@ -222,16 +313,19 @@ private fun PadHint(fingers: Fingers, label: String) {
                     drawLine(ink, Offset(x - a, cy + 8.dp.toPx() - a), Offset(x, cy + 8.dp.toPx()), stroke, StrokeCap.Round)
                     drawLine(ink, Offset(x + a, cy + 8.dp.toPx() - a), Offset(x, cy + 8.dp.toPx()), stroke, StrokeCap.Round)
                 }
-                Fingers.DoubleTap -> {
-                    val c = Offset(size.width / 2f, cy)
-                    drawCircle(ink, r * 0.85f, c)
-                    drawCircle(ink, r * 1.9f, c, style = Stroke(1.2.dp.toPx()))
-                    drawCircle(ink.copy(alpha = 0.4f), r * 2.9f, c, style = Stroke(1.2.dp.toPx()))
+                Fingers.TapThenHold -> {
+                    // The tap, done, then the finger held in the grip ring the drag shows.
+                    drawCircle(fold.ink.copy(alpha = 0.35f), r, Offset(size.width / 2f - 9.dp.toPx(), cy))
+                    val held = Offset(size.width / 2f + 7.dp.toPx(), cy)
+                    drawCircle(ink, r, held)
+                    drawCircle(ink, r * 1.9f, held, style = Stroke(1.2.dp.toPx()))
                 }
             }
         })
         Gap(width = 6.dp)
-        BasicText(label, style = fold.small.copy(color = fold.muted), maxLines = 1)
+        // With every hint showing, the long Drag label takes two lines ("Tap, then / hold to drag",
+        // its last words held together) rather than losing its end to the scroll strip.
+        BasicText(label, style = fold.small.copy(color = fold.muted), maxLines = if (wraps) 2 else 1)
     }
 }
 
@@ -299,22 +393,23 @@ private fun ScrollStrip(gesture: TouchpadGesture, modifier: Modifier, compact: B
 
 /** Two click buttons, as a laptop's pad has: hold one and move a finger on the pad to drag. */
 @Composable
-private fun ClickBar(buttons: PadButtons, modifier: Modifier) {
+private fun ClickBar(buttons: PadButtons, dragging: Boolean, modifier: Modifier) {
     val fold = LocalFold.current
     Row(modifier.drawBehind {
         drawLine(fold.ink.copy(alpha = fold.borderAlpha), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx())
     }) {
-        ClickButton(false, buttons, "Click", Modifier.weight(1f).fillMaxHeight())
+        // A drag holds the left button, so the Click button shows it held.
+        ClickButton(false, buttons, "Click", Modifier.weight(1f).fillMaxHeight(), held = dragging)
         Box(Modifier.width(1.dp).fillMaxHeight().padding(vertical = 10.dp).drawBehind { drawRect(fold.ink.copy(alpha = 0.12f)) })
         ClickButton(true, buttons, "Right-click", Modifier.weight(1f).fillMaxHeight())
     }
 }
 
 @Composable
-private fun ClickButton(right: Boolean, buttons: PadButtons, label: String, modifier: Modifier) {
+private fun ClickButton(right: Boolean, buttons: PadButtons, label: String, modifier: Modifier, held: Boolean = false) {
     val fold = LocalFold.current
     var down by remember { mutableStateOf(false) }
-    val lit by eased(if (down) 1f else 0f, fold.durationShort)
+    val lit by eased(if (down || held) 1f else 0f, fold.durationShort)
     Box(
         modifier
             .semantics { contentDescription = if (right) "Right click" else "Left click" }

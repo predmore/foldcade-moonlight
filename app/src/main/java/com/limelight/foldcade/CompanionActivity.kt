@@ -57,6 +57,8 @@ open class CompanionActivity : ComponentActivity(), FoldcadeSession.CompanionVie
     private var showImeOnFocus = false
     private var imeWasVisible = false
     override lateinit var gesture: TouchpadGesture
+    /** The pad's gestures and the click bar share the PC's buttons. */
+    private lateinit var mouseButtons: MouseButtons
     /**
      * Moonlight's preferences, plus the Thor's media volume under [CompanionSettings.DEVICE_VOLUME],
      * so Settings › Audio can show it as a slider like any other row.
@@ -134,13 +136,22 @@ open class CompanionActivity : ComponentActivity(), FoldcadeSession.CompanionVie
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         topScreen = topScreenSize(s)
 
+        mouseButtons = MouseButtons { right, down -> s.button(if (right) MouseButtonPacket.BUTTON_RIGHT else MouseButtonPacket.BUTTON_LEFT, down) }
         gesture = TouchpadGesture(object : TouchpadGesture.Output {
             override fun move(x: Short, y: Short) = s.move(x, y)
-            override fun button(right: Boolean, down: Boolean) = s.button(if (right) MouseButtonPacket.BUTTON_RIGHT else MouseButtonPacket.BUTTON_LEFT, down)
+            override fun button(right: Boolean, down: Boolean) = mouseButtons.button(MouseButtons.PAD, right, down)
             override fun scroll(vertical: Short, horizontal: Short) = s.scroll(vertical, horizontal)
         }, ViewConfiguration.get(this).scaledTouchSlop / resources.displayMetrics.density)
         applyTrackpadSettings()
         gesture.setLearner { used -> handler.post { learn(used) } }
+        // A drag taking hold is felt and seen on both screens, since eyes are on the game while dragging.
+        gesture.setDragWatcher { on ->
+            ui.dragging = on
+            s.setDragging(on)
+            val view = window.decorView
+            if (on) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            else if (Build.VERSION.SDK_INT >= 30) view.performHapticFeedback(HapticFeedbackConstants.GESTURE_END)
+        }
 
         val scale = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         val fold = Fold(s.appearance, scale)
@@ -192,6 +203,8 @@ open class CompanionActivity : ComponentActivity(), FoldcadeSession.CompanionVie
     private fun refresh() {
         val s = session ?: return
         ui.stats = s.stats
+        // A gesture begun while the stream restarted sent its button to no stream; start the new one clean.
+        if (ui.restarting && !s.restarting) gesture.reset()
         ui.restarting = s.restarting
         val sinceRestart = SystemClock.uptimeMillis() - s.restartedAt
         ui.applied = if (s.restartedAt > 0 && sinceRestart < APPLIED_MS) CompanionSettings.streamSummary(store, topScreen) else null
@@ -425,7 +438,7 @@ open class CompanionActivity : ComponentActivity(), FoldcadeSession.CompanionVie
     override fun send(shortcut: PcShortcut) { session?.sendShortcut(shortcut) }
 
     override fun button(right: Boolean, down: Boolean) {
-        session?.button(if (right) MouseButtonPacket.BUTTON_RIGHT else MouseButtonPacket.BUTTON_LEFT, down)
+        if (session != null) mouseButtons.button(MouseButtons.BAR, right, down)
     }
 
     override fun setTyping(open: Boolean) {
@@ -540,6 +553,7 @@ open class CompanionActivity : ComponentActivity(), FoldcadeSession.CompanionVie
     override fun restart() {
         val s = session ?: return
         closeSheet()
+        gesture.reset()
         s.restartStream()
         refresh()
     }

@@ -99,6 +99,8 @@ internal class CompanionUi(val title: String, val pcName: String) {
     var message by mutableStateOf<Message?>(null)
     /** The trackpad gestures the player has used; each retires its own hint. */
     var learned by mutableStateOf<Set<TouchpadGesture.Gesture>>(emptySet())
+    /** A trackpad drag holds the PC's left button. */
+    var dragging by mutableStateOf(false)
     var category by mutableStateOf(CompanionSettings.categories.first().id)
     /** The row last used in each category, where Right from that category lands. */
     val lastRow = HashMap<String, String>()
@@ -226,7 +228,7 @@ private fun Deck(ui: CompanionUi, nav: NavHost, actions: CompanionActions) {
 private fun Pad(ui: CompanionUi, nav: NavHost, actions: CompanionActions, modifier: Modifier, compact: Boolean = false) {
     val focused = nav.isFocused("pad")
     Trackpad(
-        actions.gesture, actions, if (compact) TouchpadGesture.Gesture.entries.toSet() else ui.learned, "PC trackpad",
+        actions.gesture, actions, if (compact) TouchpadGesture.Gesture.entries.toSet() else ui.learned, ui.dragging, "PC trackpad",
         modifier
             .navTarget(nav, if (compact) "pad:compact" else "pad", Layer.DECK, enabled = !compact) { actions.setPadMouse(!ui.padMouse, fromController = true) }
             .focusRing(focused && !compact, 22.dp),
