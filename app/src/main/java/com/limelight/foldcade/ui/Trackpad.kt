@@ -244,7 +244,7 @@ internal fun Trackpad(
                         AnimatedVisibility(TouchpadGesture.Gesture.CLICK !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.One, "Click") }
                         AnimatedVisibility(TouchpadGesture.Gesture.RIGHT_CLICK !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.Two, "Right-click") }
                         AnimatedVisibility(TouchpadGesture.Gesture.SCROLL !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.TwoMoving, "Scroll") }
-                        AnimatedVisibility(TouchpadGesture.Gesture.DRAG_HOLD !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.TapThenHold, "Tap, then hold to drag") }
+                        AnimatedVisibility(TouchpadGesture.Gesture.DRAG_HOLD !in learned, exit = leave, enter = EnterTransition.None) { PadHint(Fingers.TapThenHold, "Tap, then hold\u00A0to\u00A0drag", wraps = true) }
                     }
                 }
             }
@@ -287,7 +287,7 @@ internal enum class Fingers { One, Two, TwoMoving, TapThenHold }
  * the pad's first use.
  */
 @Composable
-private fun PadHint(fingers: Fingers, label: String) {
+private fun PadHint(fingers: Fingers, label: String, wraps: Boolean = false) {
     val fold = LocalFold.current
     // The gap after each hint belongs to it, so it folds away with the hint.
     Row(Modifier.padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -323,7 +323,9 @@ private fun PadHint(fingers: Fingers, label: String) {
             }
         })
         Gap(width = 6.dp)
-        BasicText(label, style = fold.small.copy(color = fold.muted), maxLines = 1)
+        // With every hint showing, the long Drag label takes two lines ("Tap, then / hold to drag",
+        // its last words held together) rather than losing its end to the scroll strip.
+        BasicText(label, style = fold.small.copy(color = fold.muted), maxLines = if (wraps) 2 else 1)
     }
 }
 
