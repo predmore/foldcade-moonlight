@@ -12,3 +12,6 @@ It includes material from other projects under their own licenses:
   License: app/src/main/assets/licenses/OFL-Nunito.txt
 
 - moonlight-common-c and its submodules keep their own licenses.
+
+- OpenSSL (Apache License 2.0), statically linked into the native streaming library.
+  License: app/src/main/assets/licenses/OpenSSL.txt

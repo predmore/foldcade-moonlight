@@ -39,7 +39,7 @@ jobs:
       version_name: ${{ steps.plan.outputs.version_name }}
       version_code: ${{ steps.plan.outputs.version_code }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -74,7 +74,7 @@ jobs:
             fi
           done
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           submodules: recursive
@@ -99,7 +99,7 @@ jobs:
           grep -q "^$common/nanors/." "$RUNNER_TEMP/source-files.txt"
           echo "SOURCE_ARCHIVE=$out" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -112,22 +112,20 @@ jobs:
           test -n "$ndk_version"
           tmp="$(mktemp -d)"
           curl -fsSL -o "$tmp/cmdlinetools.zip" \
-            https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip
+            https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip
           unzip -q "$tmp/cmdlinetools.zip" -d "$tmp"
           mkdir -p "$sdk_root/cmdline-tools"
           mv "$tmp/cmdline-tools" "$sdk_root/cmdline-tools/latest"
           sdkmanager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
-          # sdkmanager closes stdin, so `yes` exits 141. Licenses are still accepted.
-          yes | "$sdkmanager" --sdk_root="$sdk_root" --licenses >/dev/null || true
           "$sdkmanager" --sdk_root="$sdk_root" --install \
-            "platforms;android-37.0" \
+            "platforms;android-37.2" \
             "build-tools;37.0.0" \
             "platform-tools" \
             "ndk;$ndk_version"
           echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
 
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           # The release configuration reads the keystore passwords. Do not write that cache.
           cache-read-only: true

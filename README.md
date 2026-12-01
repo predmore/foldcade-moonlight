@@ -33,7 +33,7 @@ Build and lint are required checks. Full broker-backed streaming and controller 
 You need:
 
 - JDK 21. CI uses Temurin 21.
-- The Android SDK with `platforms;android-37.0`, `build-tools;37.0.0`, and `platform-tools`.
+- The Android SDK with `platforms;android-37.2`, `build-tools;37.0.0`, and `platform-tools`.
 - The Android NDK version that `ndkVersion` in [`app/build.gradle`](app/build.gradle) names. Install it with `sdkmanager "ndk;<version>"`.
 - The submodules: `git submodule update --init --recursive`.
 

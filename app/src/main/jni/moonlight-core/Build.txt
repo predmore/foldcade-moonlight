@@ -1,1 +1,5 @@
-Static libraries were built from https://github.com/cgutman/moonlight-mobile-deps using AppVeyor CI 
+Opus 1.6.1 comes from https://github.com/cgutman/moonlight-mobile-deps.
+
+OpenSSL 4.1.1 is built with Android NDK r30 for all four Android ABIs.
+Set ANDROID_NDK_ROOT and run `bash build-openssl.sh <output-directory>`.
+Replace the include/ and ABI directories in openssl/ with the generated ones.
