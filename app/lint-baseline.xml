@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<issues format="6" type="baseline">
+    <issue id="ThreadConstraint" message="Call must be from `@WorkerThread`, but the work passed to `runOnUiThread` is expected to run from `@{Main,Ui}Thread`">
+        <location file="src/main/java/com/limelight/AppView.java" line="220" column="44" />
+    </issue>
+    <issue id="ThreadConstraint" message="Statement must run from `@WorkerThread`, incompatible with earlier code that must run from `@{Main,Ui}Thread`">
+        <location file="src/main/java/com/limelight/AppView.java" line="498" column="17" />
+    </issue>
+    <issue id="ThreadConstraint" message="Call must be from `@WorkerThread`, but the work passed to `runOnUiThread` is expected to run from `@{Main,Ui}Thread`">
+        <location file="src/main/java/com/limelight/AppView.java" line="578" column="40" />
+    </issue>
+    <issue id="ThreadConstraint" message="Call must be from `@WorkerThread`, but the work passed to `runOnUiThread` is expected to run from `@{Main,Ui}Thread`">
+        <location file="src/main/java/com/limelight/AppView.java" line="600" column="40" />
+    </issue>
+    <issue id="ThreadConstraint" message="Call must be from `@WorkerThread`, but the work passed to `runOnUiThread` is expected to run from `@{Main,Ui}Thread`">
+        <location file="src/main/java/com/limelight/PcView.java" line="492" column="29" />
+    </issue>
+    <issue id="ThreadConstraint" message="Statement must run from `@{Main,Ui}Thread`, incompatible with earlier code that must run from `@WorkerThread`">
+        <location file="src/main/java/com/limelight/PcView.java" line="705" column="17" />
+    </issue>
+</issues>

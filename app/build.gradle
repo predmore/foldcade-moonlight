@@ -3,9 +3,11 @@ apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
 android {
-    ndkVersion "29.0.14206865"
+    ndkVersion "30.0.16248370"
 
-    compileSdk 37
+    compileSdk {
+        version = release(37) { it.minorApiLevel = 2 }
+    }
 
     namespace 'com.limelight'
 
@@ -14,7 +16,7 @@ android {
         minSdk 23
         targetSdk 36
 
-        versionName "12.2-foldcade.5"
+        versionName "12.2-foldcade.6"
         versionCode = 316
         // Release CI passes git rev-list --count HEAD. 316 is upstream's code, the local fallback.
         def foldcadeVersionCode = project.findProperty("foldcadeVersionCode")
@@ -72,6 +74,8 @@ android {
     }
 
     lint {
+        // AGP 9.5 reports these existing Moonlight thread constraints.
+        baseline file('lint-baseline.xml')
         disable 'MissingTranslation'
         lintConfig file('lint.xml')
     }
@@ -141,17 +145,18 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
 
     // Foldcade companion UI only.
+    // Compose 1.13 raises minSdk to 24. This app supports API 23.
     implementation platform('androidx.compose:compose-bom:2026.09.00')
     implementation 'androidx.compose.foundation:foundation'
     implementation 'androidx.compose.animation:animation'
     implementation 'androidx.compose.ui:ui'
     implementation 'androidx.activity:activity-compose:1.13.0'
 
-    implementation 'org.bouncycastle:bcprov-jdk18on:1.85.2'
-    implementation 'org.bouncycastle:bcpkix-jdk18on:1.85'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
+    implementation 'org.bouncycastle:bcpkix-jdk18on:1.87'
     implementation 'org.jcodec:jcodec:0.2.5'
-    implementation 'com.squareup.okhttp3:okhttp:5.5.0'
-    implementation 'org.jmdns:jmdns:3.6.3'
+    implementation 'com.squareup.okhttp3:okhttp:5.5.1'
+    implementation 'org.jmdns:jmdns:3.6.5'
     implementation 'com.github.cgutman:ShieldControllerExtensions:1.0.1'
 
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
