@@ -1072,6 +1072,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             {
                 context.triggerDeadzone = 0.13f;
             }
+
+            // Foldcade: the Thor's own pad reports its triggers resting above 0.
+            if (TriggerRest.appliesTo(Build.MANUFACTURER, context.vendorId, context.productId, devName)) {
+                context.leftTriggerRest = new TriggerRest();
+                context.rightTriggerRest = new TriggerRest();
+            }
         }
 
         // The ADT-1 controller needs a similar fixup to the ASUS Gamepad
@@ -1773,8 +1779,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 }
             }
 
-            lt = context.leftTriggerRest.apply(lt, context.triggerDeadzone);
-            rt = context.rightTriggerRest.apply(rt, context.triggerDeadzone);
+            if (context.leftTriggerRest != null) {
+                lt = context.leftTriggerRest.apply(lt);
+                rt = context.rightTriggerRest.apply(rt);
+            }
 
             if (lt <= context.triggerDeadzone) {
                 lt = 0;
@@ -3137,8 +3145,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public int rightTriggerAxis = -1;
         public boolean triggersIdleNegative;
         public boolean leftTriggerAxisUsed, rightTriggerAxisUsed;
-        // Foldcade: where each trigger rests, for triggers that never read 0 (the Thor's).
-        public final TriggerRest leftTriggerRest = new TriggerRest(), rightTriggerRest = new TriggerRest();
+        // Foldcade: where each trigger rests, on a pad whose triggers never read 0 (the Thor's).
+        public TriggerRest leftTriggerRest, rightTriggerRest;
 
         public int hatXAxis = -1;
         public int hatYAxis = -1;

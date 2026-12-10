@@ -19,57 +19,67 @@ public class TriggerRestTest {
     private static float raw(int value) { return value / 255f; }
 
     /** What the PC gets: the reading after the rest and Moonlight's dead zone, as a trigger byte. */
-    private static int sent(TriggerRest trigger, float value) {
-        float out = trigger.apply(value, DEADZONE);
+    private static int sent(TriggerRest trigger, int value) {
+        float out = trigger.apply(raw(value));
         return out <= DEADZONE ? 0 : (int) (out * 0xFF);
     }
 
     @Test public void theThorsTriggerReadsZeroAtRestAndFullAtTheEndOfItsPull() {
         TriggerRest zl = new TriggerRest();
         int[] out = new int[THOR_ZL.length];
-        for (int i = 0; i < THOR_ZL.length; i++) out[i] = sent(zl, raw(THOR_ZL[i]));
+        for (int i = 0; i < THOR_ZL.length; i++) out[i] = sent(zl, THOR_ZL[i]);
         // Every release, which rests anywhere from 50 to 54, reaches the PC as 0.
         assertEquals(0, out[0]);
         assertEquals(0, out[46]);
         assertEquals(0, out[84]);
         assertEquals(0, out[out.length - 1]);
-        // A full pull still reaches (nearly) all the way.
+        // A full pull still reaches (nearly) all the way, and the quick tap is a press too.
         assertTrue(out[69] >= 250);
-        // And the pull rises from 0 to full without stepping back.
+        assertTrue(out[89] >= 250);
+        // The pull rises from 0 to full without stepping back.
         for (int i = 47; i <= 69; i++) assertTrue("pull " + i, out[i] >= out[i - 1]);
+    }
+
+    @Test public void theFirstPullOfAStreamCountsBeforeAnyRelease() {
+        // The first report is already part-way in: it is a press, not where the trigger rests.
+        TriggerRest zl = new TriggerRest();
+        sent(zl, 80);
+        assertTrue(sent(zl, 95) > 0);
+        // And it reads close to a trigger whose rest is already known.
+        TriggerRest known = new TriggerRest();
+        sent(known, 50);
+        assertEquals(sent(known, 140), sent(zl, 140), 12);
     }
 
     @Test public void zeroBeforeTheFirstReportOrAfterAResetTellsNothing() {
         TriggerRest zl = new TriggerRest();
-        assertEquals(0f, zl.apply(0f, DEADZONE), 0f);
-        assertEquals(0, sent(zl, raw(50)));
+        assertEquals(0f, zl.apply(0f), 0f);
+        assertEquals(0, sent(zl, 50));
         // A device reset reads 0 until the trigger next reports. That is not where it rests.
-        assertEquals(0f, zl.apply(0f, DEADZONE), 0f);
-        assertEquals(0, sent(zl, raw(52)));
-        assertTrue(sent(zl, raw(200)) > 0);
+        assertEquals(0f, zl.apply(0f), 0f);
+        assertEquals(0, sent(zl, 54));
+        assertTrue(sent(zl, 200) > 0);
     }
 
-    @Test public void aTriggerHeldWhenTheStreamStartsIsAPressNotItsRest() {
+    @Test public void aTriggerHeldWhenTheStreamStartsIsAPress() {
         TriggerRest zl = new TriggerRest();
-        assertEquals(1f, zl.apply(1f, DEADZONE), 0f);
-        assertEquals(raw(200), zl.apply(raw(200), DEADZONE), 0f);
-        // Its rest is learned when it comes back.
-        assertEquals(0, sent(zl, raw(50)));
+        assertTrue(sent(zl, 254) >= 250);
+        assertEquals(0, sent(zl, 50));
     }
 
-    @Test public void aRestFirstSeenMidPullSettlesLower() {
+    @Test public void aStrayLowReadingCannotUndoIt() {
         TriggerRest zl = new TriggerRest();
-        // The first report is already on the way in, so it is taken as the rest for now...
-        assertEquals(0, sent(zl, raw(70)));
-        // ...until the release comes back below it.
-        sent(zl, raw(240));
-        assertEquals(0, sent(zl, raw(50)));
-        assertEquals((int) ((raw(150) - raw(50)) / (1 - raw(50)) * 0xFF), sent(zl, raw(150)));
+        sent(zl, 5);
+        assertEquals(0, sent(zl, 54));
+        assertTrue(sent(zl, 254) >= 250);
     }
 
-    @Test public void aTriggerThatRestsInsideTheDeadZoneReadsAsItAlwaysHas() {
-        TriggerRest lt = new TriggerRest();
-        float[] values = { 0f, 0.02f, 0.3f, 0.75f, 1f, 0.4f, 0.05f, 0f };
-        for (float v : values) assertEquals(v, lt.apply(v, DEADZONE), 0f);
+    @Test public void onlyTheThorsOwnPadIsCorrected() {
+        assertTrue(TriggerRest.appliesTo("AYN", 0x045e, 0x028e, "Xbox Wireless Controller"));
+        // A wired Xbox 360 pad has the same ids but its own name, and rests at 0.
+        assertFalse(TriggerRest.appliesTo("AYN", 0x045e, 0x028e, "Microsoft X-Box 360 pad"));
+        assertFalse(TriggerRest.appliesTo("Google", 0x045e, 0x028e, "Xbox Wireless Controller"));
+        assertFalse(TriggerRest.appliesTo("AYN", 0x045e, 0x0b13, "Xbox Wireless Controller"));
+        assertFalse(TriggerRest.appliesTo(null, 0x045e, 0x028e, null));
     }
 }
