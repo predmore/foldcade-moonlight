@@ -39,6 +39,7 @@ import com.limelight.R;
 import com.limelight.binding.input.driver.AbstractController;
 import com.limelight.binding.input.driver.UsbDriverListener;
 import com.limelight.binding.input.driver.UsbDriverService;
+import com.limelight.foldcade.TriggerRest;
 import com.limelight.nvstream.NvConnection;
 import com.limelight.nvstream.input.ControllerPacket;
 import com.limelight.nvstream.input.MouseButtonPacket;
@@ -1772,6 +1773,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 }
             }
 
+            lt = context.leftTriggerRest.apply(lt, context.triggerDeadzone);
+            rt = context.rightTriggerRest.apply(rt, context.triggerDeadzone);
+
             if (lt <= context.triggerDeadzone) {
                 lt = 0;
             }
@@ -3133,6 +3137,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public int rightTriggerAxis = -1;
         public boolean triggersIdleNegative;
         public boolean leftTriggerAxisUsed, rightTriggerAxisUsed;
+        // Foldcade: where each trigger rests, for triggers that never read 0 (the Thor's).
+        public final TriggerRest leftTriggerRest = new TriggerRest(), rightTriggerRest = new TriggerRest();
 
         public int hatXAxis = -1;
         public int hatYAxis = -1;
