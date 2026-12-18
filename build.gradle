@@ -16,9 +16,9 @@ buildscript {
             classpath 'org.jdom:jdom2:2.0.6.1'
         }
         // Override AGP's default Kotlin to match the Compose compiler and libraries.
-        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0'
         // Compose for the Foldcade companion (com.limelight.foldcade). Uses AGP's built-in Kotlin support.
-        classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.4.21'
+        classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.5.0'
     }
 }
 
